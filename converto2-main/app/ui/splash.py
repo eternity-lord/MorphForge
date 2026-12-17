@@ -74,3 +74,57 @@ class StartupSplash(QWidget):
             painter.drawText(QRectF(60, 204, WIDTH - 120, 40), Qt.AlignmentFlag.AlignLeft
                              | Qt.TextFlag.TextWordWrap, self.warning)
         painter.end()
+
+
+class SplashController:
+    """Native splash first; the logo page replaces it only once WebEngine has loaded it.
+
+    If QtWebEngine is missing or the page fails to load, the native splash stays and the
+    application starts exactly as before. Progress messages are queued until the page is ready.
+    """
+
+    def __init__(self, logo_path):
+        self.native = StartupSplash()
+        self.native.show()
+        self.web = None
+        self.ready = False
+        self.pending = []
+        try:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtWebEngineWidgets import QWebEngineView
+            self.web = QWebEngineView()
+            self.web.setWindowFlags(Qt.WindowType.SplashScreen | Qt.WindowType.FramelessWindowHint)
+            self.web.setFixedSize(560, 420)
+            self.web.loadFinished.connect(self._loaded)
+            self.web.load(QUrl.fromLocalFile(str(logo_path)))
+        except Exception:
+            self.web = None
+
+    def _loaded(self, ok):
+        if not ok or self.web is None:
+            self.web = None
+            return
+        self.ready = True
+        for script in self.pending:
+            self.web.page().runJavaScript(script)
+        self.pending.clear()
+        self.web.show()
+        self.native.hide()
+
+    def update(self, percent, message, warning=''):
+        import json
+        self.native.update_step(percent, message, warning)
+        if self.web is None:
+            return
+        script = (f'setProgress({int(percent)}, {json.dumps(message)}, {json.dumps(warning)});')
+        if self.ready:
+            self.web.page().runJavaScript(script)
+        else:
+            self.pending.append(script)
+
+    def finish(self, window):
+        self.native.finish(window)
+        if self.web is not None:
+            self.web.close()
+            self.web.deleteLater()
+            self.web = None

@@ -153,3 +153,18 @@ def test_stream_copy_plan_rejects_resize_and_interlace():
     assert worker._stream_copy_plan(big, Options(), Path('o.mp4')) is None  # 4K is scaled to the 1080p preset
     inter = interlaced('tt')
     assert worker._stream_copy_plan(inter, Options(), Path('o.mp4')) is None
+
+
+@needs_ffmpeg
+def test_alt_encoder_detection_reports_real_result(tmp_path):
+    import subprocess as sp
+    from app.core.capabilities import _probe_alt_encoder, ALT_ENCODERS
+    listed = sp.run(['ffmpeg', '-hide_banner', '-encoders'], capture_output=True, text=True).stdout
+    for codec in ALT_ENCODERS:
+        result = _probe_alt_encoder('ffmpeg', listed, codec)
+        assert set(result) == {'available', 'reason'}
+        assert result['available'] is bool(result['available'])
+        if not result['available']:
+            assert result['reason']
+    assert _probe_alt_encoder('ffmpeg', listed, 'h264_nonexistent') == {
+        'available': False, 'reason': 'FFmpeg lacks h264_nonexistent'}

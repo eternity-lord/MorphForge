@@ -1,6 +1,7 @@
 """Windows Qt desktop entry point; no admin elevation or system mutation on import."""
 import os
 import sys
+from pathlib import Path
 
 
 def main():
@@ -17,20 +18,20 @@ def main():
     app.setApplicationName('EDIUS Booster')
     app.setOrganizationName('Mohammad Irani')
 
-    from app.ui.splash import StartupSplash
-    splash = StartupSplash()
-    splash.show()
+    from app.ui.splash import SplashController
+    base = Path(__file__).resolve().parent
+    splash = SplashController(base / 'assets' / 'brand' / 'logo.html')
     app.processEvents()
 
     # Each step reports only after it has really finished; the bar never moves on a timer.
-    splash.update_step(10, 'Reading settings')
+    splash.update(10, 'Reading settings')
     settings = Settings()
 
-    splash.update_step(25, 'Applying language and theme')
+    splash.update(25, 'Applying language and theme')
     set_language(settings.get('language', 'en'))
     apply_theme(app, settings.get('theme', 'system'))
 
-    splash.update_step(40, 'Checking FFmpeg and ffprobe')
+    splash.update(40, 'Checking FFmpeg and ffprobe')
     from app.core.process import tool, ToolError
     missing = []
     for name in ('ffmpeg', 'ffprobe'):
@@ -40,15 +41,15 @@ def main():
             missing.append(name)
     warning = ('Missing: ' + ', '.join(missing) + ' — place beside the app or on PATH') if missing else ''
 
-    splash.update_step(60, 'Loading cached hardware profile', warning)
+    splash.update(60, 'Loading cached hardware profile', warning)
     from app.core.capabilities import load_cached_capabilities
     cached = load_cached_capabilities()
     hardware = 'Hardware profile loaded' if cached else 'Hardware profile will be detected after start'
 
     from app.ui.main_window import MainWindow
-    splash.update_step(80, 'Building window')
+    splash.update(80, 'Building window')
     window = MainWindow(settings)
-    splash.update_step(95, hardware, warning)
+    splash.update(95, hardware, warning)
     window.show()
     splash.finish(window)
     return app.exec()

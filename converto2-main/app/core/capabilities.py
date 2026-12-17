@@ -9,7 +9,7 @@ from .process import capture, tool, ToolError
 from .settings import data_dir
 from .qsv import DEVICE_CANDIDATES, device_args, is_haswell
 
-PROBE_VERSION = 3
+PROBE_VERSION = 4
 VBR = ['-b:v', '2M', '-maxrate', '3M', '-bufsize', '6M']
 
 
@@ -59,6 +59,22 @@ def _top_option_supported(binary):
             return Path(sample).is_file()
         except ToolError:
             return False
+
+
+ALT_ENCODERS = ('h264_nvenc', 'h264_amf')
+
+
+def _probe_alt_encoder(binary, encoders, codec):
+    """Real one-frame test encode for NVENC / AMF. Detection only: no pipeline uses these yet."""
+    if codec not in encoders:
+        return {'available': False, 'reason': f'FFmpeg lacks {codec}'}
+    try:
+        capture([binary, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
+                 'color=size=320x180:rate=25', '-t', '0.2', '-pix_fmt', 'nv12', '-c:v', codec,
+                 '-f', 'null', '-'], timeout=18)
+        return {'available': True, 'reason': ''}
+    except ToolError as exc:
+        return {'available': False, 'reason': summarize_error(exc)}
 
 
 def probe_capabilities(force=False):
@@ -144,6 +160,7 @@ def probe_capabilities(force=False):
             except ToolError:
                 pass
     data['top_option'] = _top_option_supported(binary)
+    data['alt_encoders'] = {codec: _probe_alt_encoder(binary, encoders, codec) for codec in ALT_ENCODERS}
     optional = {'look_ahead': '1', 'look_ahead_depth': '40', 'extbrc': '1',
                 'b_strategy': '1', 'trellis': '1', 'rdo': '1', 'low_delay_brc': '1',
                 'max_frame_size': '100000', 'max_frame_size_i': '100000',

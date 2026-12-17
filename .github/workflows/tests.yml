@@ -3,6 +3,9 @@ on: [push, pull_request]
 jobs:
   linux:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: converto2-main
     env:
       QT_QPA_PLATFORM: offscreen
     steps:

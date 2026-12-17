@@ -3,11 +3,11 @@ from pathlib import Path
 root = Path(SPECPATH)
 binaries = [(str(root / name), '.') for name in ('ffmpeg.exe', 'ffprobe.exe') if (root / name).exists()]
 a = Analysis(['main.py'], pathex=[str(root)], binaries=binaries,
-             datas=[(str(root / 'assets'), 'assets')],
+             datas=[(str(root / 'assets'), 'assets')] + ([(str(root / 'licenses'), 'licenses')] if (root / 'licenses').is_dir() else []),
              hiddenimports=['wmi', 'pythoncom', 'win32serviceutil', 'win32timezone'],
              hookspath=[], runtime_hooks=[], excludes=['tkinter', 'numpy', 'pandas', 'matplotlib'], noarchive=False)
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='EdiusBooster',
           debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
-          console=False, uac_admin=False)
+          console=False, uac_admin=False, icon=str(root / 'assets' / 'brand' / 'morphforge.ico'))
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='EdiusBooster')
