@@ -9,8 +9,21 @@ from .process import capture, tool, ToolError
 from .settings import data_dir
 from .qsv import DEVICE_CANDIDATES, device_args, is_haswell
 
-PROBE_VERSION = 2
+PROBE_VERSION = 3
 VBR = ['-b:v', '2M', '-maxrate', '3M', '-bufsize', '6M']
+
+
+def summarize_error(text):
+    """One readable line per distinct FFmpeg error, never the whole stderr dump."""
+    lines = []
+    for raw in str(text).splitlines():
+        line = re.sub(r'^\[[^\]]*@ 0x[0-9a-fA-F]+\]\s*', '', raw.strip())
+        if not line or line.startswith(('Error parsing', 'Failed to set value')):
+            continue
+        if line not in lines:
+            lines.append(line)
+    summary = '; '.join(lines[:2]) or 'test encode failed'
+    return summary[:200]
 
 
 def _cache_identity():
@@ -33,6 +46,19 @@ def load_cached_capabilities():
     except (OSError, ValueError, KeyError, ToolError):
         pass
     return None
+
+
+def _top_option_supported(binary):
+    """Interlaced keep-mode signals field order with -top; newer builds reject it at MP4 open."""
+    with tempfile.TemporaryDirectory(prefix='edius-top-') as directory:
+        sample = str(Path(directory) / 'top.mp4')
+        try:
+            capture([binary, '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+                     'color=size=320x240:rate=25', '-t', '0.2', '-c:v', 'libx264', '-flags', '+ilme+ildct',
+                     '-top', '1', '-pix_fmt', 'yuv420p', sample], timeout=18)
+            return Path(sample).is_file()
+        except ToolError:
+            return False
 
 
 def probe_capabilities(force=False):
@@ -83,14 +109,15 @@ def probe_capabilities(force=False):
             values['reason'] = 'Haswell supports H.264 QSV encode only (8-bit NV12)'
             continue
         if not data['qsv_device'] or codec not in encoders:
-            values['reason'] = ('No working QSV device: ' + '; '.join(data['device_errors'].values())
+            values['reason'] = ('No working QSV device: ' + '; '.join(
+                dict.fromkeys(summarize_error(x) for x in data['device_errors'].values()))[:240]
                                 if codec in encoders else f'FFmpeg lacks {codec}')
             continue
         try:
             encode_test(codec)
             values['available'] = True
         except ToolError as exc:
-            values['reason'] = str(exc)[-2000:]
+            values['reason'] = summarize_error(exc)
             continue
         try:
             # Disable lookahead: global_quality must select ICQ, not default CQP.
@@ -116,6 +143,7 @@ def probe_capabilities(force=False):
                     data['vpp_framerate'] = True
             except ToolError:
                 pass
+    data['top_option'] = _top_option_supported(binary)
     optional = {'look_ahead': '1', 'look_ahead_depth': '40', 'extbrc': '1',
                 'b_strategy': '1', 'trellis': '1', 'rdo': '1', 'low_delay_brc': '1',
                 'max_frame_size': '100000', 'max_frame_size_i': '100000',
