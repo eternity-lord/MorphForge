@@ -10,7 +10,15 @@ import os
 import sys
 
 
-ACCENT = '#7C6CFF'
+# MorphForge logo palette (morphforge-logo.html). Everything else derives from these.
+LOGO_INK = '#100A24'
+LOGO_RED = '#FF3D2E'
+LOGO_AMBER = '#FFB000'
+LOGO_PINK = '#FF2E93'
+LOGO_CYAN = '#27E7FF'
+LOGO_VIOLET = '#7B5CFF'
+
+ACCENT = LOGO_VIOLET
 
 
 def _rgb(value: str) -> tuple[int, int, int]:
@@ -206,11 +214,11 @@ def _palette(theme: str) -> dict[str, object]:
         'accent_gradient_end': ACCENT_GRADIENT_END,
         'accent_soft': _rgba(ACCENT, 0.14),
         'accent_glow': _rgba(ACCENT, 0.35),
-        'accent_secondary': '#22D3EE',
+        'accent_secondary': LOGO_CYAN,
         'success': '#34D399',
         'warning': '#FBBF24',
         'danger': '#F87171',
-        'info': '#22D3EE',
+        'info': LOGO_CYAN,
         'success_soft': _rgba('#34D399', 0.14),
         'warning_soft': _rgba('#FBBF24', 0.14),
         'danger_soft': _rgba('#F87171', 0.14),

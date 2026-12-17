@@ -17,9 +17,9 @@ def test_obsidian_glass_core_palette():
     assert token('text_primary', 'dark') == '#F4F4F8'
     assert token('text_secondary', 'dark') == '#A1A1B5'
     assert token('text_tertiary', 'dark') == '#6E6E85'
-    assert token('accent', 'dark') == '#7C6CFF'
-    assert token('accent_secondary', 'dark') == '#22D3EE'
-    assert token('info', 'dark') == '#22D3EE'
+    assert token('accent', 'dark') == '#7B5CFF'
+    assert token('accent_secondary', 'dark') == '#27E7FF'
+    assert token('info', 'dark') == '#27E7FF'
 
 
 def test_light_palette_and_active_theme_are_isolated():
