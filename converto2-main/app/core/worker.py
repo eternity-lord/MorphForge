@@ -10,9 +10,9 @@ from collections import deque
 from dataclasses import replace
 from pathlib import Path
 from .ffprobe import probe, verify_probe, probe_values
-from .pipeline import build_command, output_path
+from .pipeline import build_command, output_path, Plan
 from .process import spawn, terminate_tree, ToolError, tool
-from .tv_rules import verify, faststart_ok, estimate_bytes
+from .tv_rules import verify, faststart_ok, estimate_bytes, choose_target
 from .safety import reserved_affinity
 
 
@@ -198,55 +198,59 @@ class EncodeWorker:
             self.emit(self.job.id, {'output':str(destination)})
             options = self.options
             fallback_reason = ''
-            for attempt in range(2):
-                # Keep the first successful encode intact while trying a timing repair.
-                temporary = folder / f'{destination.stem}.{uuid.uuid4().hex[:8]}.part.mp4'
-                temporaries.append(temporary)
-                if attempt:
-                    options = replace(options, audio='TV-safe', advanced={}, bframes=0)
-                plan = build_command(media, options, temporary, self.capabilities, software=attempt > 0)
-                if attempt and fallback_reason:
-                    plan.encoding_status = 'CPU fallback: ' + fallback_reason
-                if estimate_bytes(media.duration, plan.target) > 3.9e9:
-                    self.emit(self.job.id, {'warning':'Estimated output exceeds FAT32 3.9 GB; use exFAT/NTFS or select split.'})
-                record = {'command':plan.command, 'encoding_status':plan.encoding_status, 'stderr':'', 'probe':{'not_run':True}}
-                attempts.append(record)
-                try:
-                    self._encode(plan)
-                    if self.cancel.is_set():
-                        raise Cancelled()
-                    if not temporary.is_file() or temporary.stat().st_size == 0:
-                        raise EncodeFailure('FFmpeg produced no output file')
-                except EncodeFailure as exc:
+            remuxed = self._try_stream_copy(media, options, folder, destination, temporaries, attempts)
+            if remuxed is not None:
+                valid = remuxed
+            else:
+                for attempt in range(2):
+                    # Keep the first successful encode intact while trying a timing repair.
+                    temporary = folder / f'{destination.stem}.{uuid.uuid4().hex[:8]}.part.mp4'
+                    temporaries.append(temporary)
+                    if attempt:
+                        options = replace(options, audio='TV-safe', advanced={}, bframes=0)
+                    plan = build_command(media, options, temporary, self.capabilities, software=attempt > 0)
+                    if attempt and fallback_reason:
+                        plan.encoding_status = 'CPU fallback: ' + fallback_reason
+                    if estimate_bytes(media.duration, plan.target) > 3.9e9:
+                        self.emit(self.job.id, {'warning':'Estimated output exceeds FAT32 3.9 GB; use exFAT/NTFS or select split.'})
+                    record = {'command':plan.command, 'encoding_status':plan.encoding_status, 'stderr':'', 'probe':{'not_run':True}}
+                    attempts.append(record)
+                    try:
+                        self._encode(plan)
+                        if self.cancel.is_set():
+                            raise Cancelled()
+                        if not temporary.is_file() or temporary.stat().st_size == 0:
+                            raise EncodeFailure('FFmpeg produced no output file')
+                    except EncodeFailure as exc:
+                        record['stderr'] = ''.join(self.stderr)[-5000:]
+                        record['probe'] = {'encode_error':str(exc)}
+                        self.emit(self.job.id, {'warning':str(exc), 'details':self._details(attempts),
+                                               'command':plan.command})
+                        if attempt == 0:
+                            fallback_reason = f'{plan.pipeline} encode failed: {exc}'
+                            self.emit(self.job.id, {'warning':'Retry once: CPU maximum compatibility, -bf 0'})
+                            continue
+                        if valid is None:
+                            raise
+                        valid[3].append(f'Timestamp repair retry failed; first encoded output retained: {exc}')
+                        break
                     record['stderr'] = ''.join(self.stderr)[-5000:]
-                    record['probe'] = {'encode_error':str(exc)}
-                    self.emit(self.job.id, {'warning':str(exc), 'details':self._details(attempts),
-                                           'command':plan.command})
-                    if attempt == 0:
-                        fallback_reason = f'{plan.pipeline} encode failed: {exc}'
-                        self.emit(self.job.id, {'warning':'Retry once: CPU maximum compatibility, -bf 0'})
+                    self.emit(self.job.id, {'status':'Verifying', 'step':'Inspecting output…'})
+                    result, violations, values = self._inspect(temporary, plan, options)
+                    record['probe'] = values
+                    if not media.metadata_verified:
+                        violations.append('Source metadata unverified: conservative dimensions / frame rate were used')
+                    valid = [temporary, plan, result, violations]
+                    if violations:
+                        self.emit(self.job.id, {'warning':'; '.join(violations), 'details':self._details(attempts),
+                                               'command':plan.command, 'output_probe':values})
+                    timing_bad = any(value.startswith(('Video start_time','Audio/video start offset','Audio/video duration drift'))
+                                     for value in violations)
+                    if timing_bad and attempt == 0:
+                        fallback_reason = 'Output timestamp verification failed: ' + '; '.join(violations)
+                        self.emit(self.job.id, {'warning':'Retry once for timestamp alignment with -bf 0; first output preserved'})
                         continue
-                    if valid is None:
-                        raise
-                    valid[3].append(f'Timestamp repair retry failed; first encoded output retained: {exc}')
                     break
-                record['stderr'] = ''.join(self.stderr)[-5000:]
-                self.emit(self.job.id, {'status':'Verifying', 'step':'Inspecting output…'})
-                result, violations, values = self._inspect(temporary, plan, options)
-                record['probe'] = values
-                if not media.metadata_verified:
-                    violations.append('Source metadata unverified: conservative dimensions / frame rate were used')
-                valid = [temporary, plan, result, violations]
-                if violations:
-                    self.emit(self.job.id, {'warning':'; '.join(violations), 'details':self._details(attempts),
-                                           'command':plan.command, 'output_probe':values})
-                timing_bad = any(value.startswith(('Video start_time','Audio/video start offset','Audio/video duration drift'))
-                                 for value in violations)
-                if timing_bad and attempt == 0:
-                    fallback_reason = 'Output timestamp verification failed: ' + '; '.join(violations)
-                    self.emit(self.job.id, {'warning':'Retry once for timestamp alignment with -bf 0; first output preserved'})
-                    continue
-                break
             if valid is None:
                 raise EncodeFailure('No successful FFmpeg output was produced')
             temporary, plan, result, violations = valid
@@ -292,6 +296,62 @@ class EncodeWorker:
         finally:
             for path in temporaries:
                 path.unlink(missing_ok=True)
+
+    def _stream_copy_plan(self, media, options, output):
+        """Remux plan only when the source already satisfies the same policy as the encoder output.
+
+        Anything the copy cannot guarantee (interlace, unverified timing, resize, a
+        different frame rate, colour or audio policy) returns None and uses the encoder.
+        """
+        if (media.interlaced or media.cadence.unstable or not media.cadence.verified
+                or not media.metadata_verified or media.video.get('codec_name') != 'h264'):
+            return None
+        try:
+            target = choose_target(media, options)
+        except ValueError:
+            return None
+        if (target.width, target.height) != (int(media.video['width']), int(media.video['height'])):
+            return None
+        if verify(media, target, options.audio == 'Keep all'):
+            return None
+        audio_map = '0:a?' if options.audio == 'Keep all' else '0:a:0?'
+        command = [tool('ffmpeg'), '-hide_banner', '-nostdin', '-y', '-loglevel', 'warning',
+                   '-progress', 'pipe:1', '-nostats', '-i', str(media.path),
+                   '-map', '0:v:0', '-map', audio_map, '-c', 'copy', '-sn', '-dn',
+                   '-map_metadata', '-1', '-map_chapters', '-1', '-avoid_negative_ts', 'make_zero',
+                   '-movflags', '+faststart', str(output)]
+        return Plan(command, target, 'Stream copy', media.duration, 'h264',
+                    'Stream copy: source already matches the TV profile · no re-encode')
+
+    def _try_stream_copy(self, media, options, folder, destination, temporaries, attempts):
+        """Return [temporary, plan, result, violations] only if the remux passes verification."""
+        temporary = folder / f'{destination.stem}.{uuid.uuid4().hex[:8]}.part.mp4'
+        temporaries.append(temporary)
+        plan = self._stream_copy_plan(media, options, temporary)
+        if plan is None:
+            return None
+        record = {'command': plan.command, 'encoding_status': plan.encoding_status,
+                  'stderr': '', 'probe': {'not_run': True}}
+        attempts.append(record)
+        try:
+            self._encode(plan)
+            if self.cancel.is_set():
+                raise Cancelled()
+            if not temporary.is_file() or temporary.stat().st_size == 0:
+                raise EncodeFailure('stream copy produced no output file')
+        except EncodeFailure as exc:
+            record['probe'] = {'encode_error': str(exc)}
+            self.emit(self.job.id, {'warning': 'Stream copy failed, encoding instead: ' + str(exc)[:600]})
+            return None
+        record['stderr'] = ''.join(self.stderr)[-5000:]
+        self.emit(self.job.id, {'status': 'Verifying', 'step': 'Inspecting output…'})
+        result, violations, values = self._inspect(temporary, plan, options)
+        record['probe'] = values
+        if result is None or violations:
+            self.emit(self.job.id, {'warning': 'Stream copy did not pass verification, encoding instead: '
+                                    + '; '.join(violations or ['unreadable output'])})
+            return None
+        return [temporary, plan, result, violations]
 
     def _split(self, destination, duration, target, codec='h264'):
         # Segments cut at closed GOPs; reserve 10% for GOP boundary / bitrate variability.
