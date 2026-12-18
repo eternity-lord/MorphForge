@@ -1,0 +1,55 @@
+<svg id="logo" xmlns="http://www.w3.org/2000/svg" viewBox="90 90 620 470" role="img" aria-label="MorphForge">
+<style>
+.spin{transform-origin:400px 320px;animation:spin 14s linear infinite}
+.pulse{transform-origin:400px 320px;animation:pulse 2.4s ease-in-out infinite}
+.bit{animation:fly 2.2s ease-in infinite}
+.flow{stroke-dasharray:90 910;animation:flow 3s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{50%{transform:scale(1.09)}}
+@keyframes fly{0%{transform:translateX(-50px);opacity:0}40%{opacity:1}100%{transform:translateX(55px);opacity:0}}
+@keyframes flow{from{stroke-dashoffset:1000}to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<defs>
+ <linearGradient id="heat" x1="150" y1="0" x2="650" y2="0" gradientUnits="userSpaceOnUse">
+  <stop offset="0" stop-color="#ff3d2e"/><stop offset=".3" stop-color="#ffb000"/><stop offset=".65" stop-color="#ff2e93"/><stop offset="1" stop-color="#27e7ff"/>
+ </linearGradient>
+ <radialGradient id="core"><stop offset="0" stop-color="#7b5cff" stop-opacity=".65"/><stop offset="1" stop-color="#7b5cff" stop-opacity="0"/></radialGradient>
+ <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="800" height="800" fill="#100a24"/>
+<circle cx="400" cy="320" r="300" fill="url(#core)"/>
+
+<!-- conversion orbit: two arrows chasing each other -->
+<g class="spin" fill="none" stroke="url(#heat)" stroke-width="10" stroke-linecap="round">
+ <path d="M186 265A222 222 0 0 1 575 184"/>
+ <path d="M614 375A222 222 0 0 1 225 456"/>
+ <path d="M590 138L580 188L530 180M210 502L220 452L270 460" stroke-linejoin="round"/>
+</g>
+
+<!-- crucible hexagon -->
+<path d="M400 140L556 230V410L400 500L244 410V230Z" fill="#1b1140" stroke="url(#heat)" stroke-width="5" stroke-linejoin="round"/>
+<path class="flow" pathLength="1000" d="M400 140L556 230V410L400 500L244 410V230Z" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+
+<!-- forged M -->
+<path d="M290 410V240L400 345L510 240V410" fill="none" stroke="url(#heat)" stroke-width="42" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+<path class="pulse" d="M378 376L436 410L378 444Z" fill="#fff" stroke="#fff" stroke-width="10" stroke-linejoin="round" filter="url(#glow)"/>
+
+<!-- raw pixels in, smooth streams out -->
+<g fill="#ffb000">
+ <rect class="bit" x="130" y="260" width="22" height="22"/>
+ <rect class="bit" style="animation-delay:.5s" x="105" y="310" width="34" height="34" fill="#ff3d2e"/>
+ <rect class="bit" style="animation-delay:1s" x="150" y="370" width="16" height="16"/>
+ <rect class="bit" style="animation-delay:1.5s" x="120" y="405" width="24" height="24" fill="#ff2e93"/>
+</g>
+<g fill="none" stroke="#27e7ff" stroke-width="8" stroke-linecap="round">
+ <path class="flow" pathLength="1000" style="stroke-dasharray:600 400" d="M590 285Q640 260 710 285"/>
+ <path d="M595 325H735" opacity=".8"/>
+ <path class="flow" pathLength="1000" style="stroke-dasharray:600 400;animation-delay:-1s" d="M590 365Q640 390 700 365"/>
+</g>
+
+<g text-anchor="middle" font-family="Unbounded, 'Segoe UI', sans-serif">
+ <text x="400" y="660" font-size="68" font-weight="800" fill="url(#heat)">MorphForge</text>
+ <text x="400" y="710" font-size="21" font-weight="300" fill="#c9bfff">any format in, perfect format out</text>
+</g>
+</svg>

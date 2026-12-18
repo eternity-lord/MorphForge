@@ -510,6 +510,9 @@ class MainWindow(GlassWindow):
         text = caps.get('error') or caps.get('adapter','') + '\n' + '\n'.join(
             f'{codec}: {"ready" if values["available"] else "unavailable: " + values.get("reason", "self-test failed")}' for codec,values in caps.get('codecs',{}).items())
         text += '\nQSV device: ' + (caps.get('qsv_device') or 'unavailable')
+        for codec, values in (caps.get('alt_encoders') or {}).items():
+            text += f"\n{codec}: " + ('detected (encode path not enabled yet)' if values.get('available')
+                                       else 'unavailable: ' + (values.get('reason') or 'self-test failed'))
         text += '\n' + ('Haswell: H.264 encode only · 8-bit NV12 · no low_power' if caps.get('haswell') else '8-bit NV12 output')
         text += '\n' + '\n'.join(f'{codec}: ICQ {"supported" if values.get("icq") else "unsupported (VBR)"}' for codec, values in caps.get('codecs', {}).items() if values.get('available'))
         self.settings_page.capabilities.setText(text)

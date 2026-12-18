@@ -101,8 +101,13 @@ def build_command(media, options, output, capabilities=None, software=False, exe
     else:
         cmd += ['-b:v', f'{target.bitrate:.4f}M', '-maxrate', f'{target.maxrate:.4f}M',
                 '-bufsize', f'{target.bufsize:.4f}M']
-    if keep_interlace:
+    top_supported = caps.get('top_option', True)
+    if keep_interlace and top_supported:
         cmd += ['-top', '1' if top_first else '0']
+    field_warning = ''
+    if keep_interlace and not top_supported and not top_first:
+        field_warning = (' · WARNING: this FFmpeg build cannot signal bottom-field-first; '
+                         'use FFmpeg 7.x or enable deinterlace')
     if options.rc == 'CBR':
         cmd += ['-minrate', f'{target.bitrate:.4f}M', '-maxrate', f'{target.bitrate:.4f}M']
     elif quality_mode and not gpu:
@@ -163,6 +168,7 @@ def build_command(media, options, output, capabilities=None, software=False, exe
         status += ' · ICQ' if icq else ' · ' + ('CBR' if options.rc == 'CBR' else 'VBR')
         if quality_mode and not icq:
             status += ' (ICQ unsupported; explicit VBR bitrate/maxrate/buffer)'
+        status += field_warning
     else:
         if software:
             reason = 'Compatibility retry requested'
@@ -173,7 +179,7 @@ def build_command(media, options, output, capabilities=None, software=False, exe
         else:
             reason = (supported.get('reason') or caps.get('error')
                       or f'{codec} hardware self-test unavailable or failed')
-        status = 'CPU fallback: ' + reason
+        status = 'CPU fallback: ' + reason + field_warning
     return Plan(cmd, target, 'GPU full' if full else 'Hybrid' if gpu else 'CPU fallback', duration, output_codec, status)
 
 

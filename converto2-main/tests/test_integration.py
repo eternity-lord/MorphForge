@@ -8,6 +8,7 @@ from app.core.tv_rules import Options, verify, faststart_ok
 from app.core.pipeline import build_command
 from app.core.queue import Job
 from app.core.worker import EncodeWorker
+from app.core.capabilities import _top_option_supported
 
 pytestmark=pytest.mark.skipif(not(shutil.which('ffmpeg') and shutil.which('ffprobe')),
                               reason='FFmpeg and ffprobe required for integration tests')
@@ -123,13 +124,13 @@ def test_sampled_output_verification(tmp_path):
 def test_interlaced_keep_and_deinterlace(tmp_path):
     src=tmp_path/'interlaced.mp4'
     capture(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=size=320x180:rate=50:duration=2',
-             '-vf','tinterlace=mode=interleave_top','-c:v','libx264','-flags','+ilme+ildct',
-             '-top','1','-threads','2',str(src)],timeout=30)
+             '-vf','tinterlace=mode=interleave_top,setfield=tff','-c:v','libx264','-flags','+ilme+ildct',
+             '-threads','2',str(src)],timeout=30)
     m=probe(src)
     assert m.interlaced
     for deinterlace in (True,False):
         out=tmp_path/f'out_{deinterlace}.mp4'
-        plan=build_command(m,Options(deinterlace=deinterlace),out,software=True)
+        plan=build_command(m,Options(deinterlace=deinterlace),out,{'top_option':_top_option_supported('ffmpeg')},software=True)
         capture(plan.command,timeout=45)
         result=probe(out)
         assert result.interlaced == (not deinterlace)
